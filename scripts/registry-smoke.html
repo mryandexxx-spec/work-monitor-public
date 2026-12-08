@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Registry smoke</title><pre id="result">RUNNING</pre>
+<script type="module">
+import {openRegistry,observationTarget,sessionLinks} from '../src/session-registry.mjs';
+const result=document.querySelector('#result');
+const check=(v,m)=>{if(!v)throw new Error(m);};
+async function reject(p,name){let e;try{await p;}catch(x){e=x;}check(e?.name===name,'expected '+name);}
+const dbName='wm-smoke-'+crypto.randomUUID();
+let a,b;
+try{
+ a=await openRegistry({dbName});b=await openRegistry({dbName});
+ const input={project:'Example',task:'Example task',chatUrl:'https://chatgpt.com/c/11111111-2222-4333-8444-555555555555',binding:{repository:'example/repo',visibility:'public',runId:123,expectedHead:'a'.repeat(40)}};
+ const r=await a.create(input);check(r.revision===1&&r.createdAt===r.updatedAt,'create');
+ check((await b.get(r.id)).task===input.task,'cross-connection read');check(observationTarget(r).runId===123&&sessionLinks(r).ci.endsWith('/123'),'binding');
+ a.close();a=await openRegistry({dbName});check((await a.list()).length===1,'reopen persistence');
+ const next=await a.update(r.id,1,{...input,task:'Edited'});check(next.revision===2&&next.createdAt===r.createdAt,'revision');
+ await reject(b.update(r.id,1,input),'RegistryConflict');await reject(b.remove(r.id,1),'RegistryConflict');check((await b.get(r.id)).task==='Edited','conflict leaves record unchanged');
+ const s=await a.exportSanitized();check(s==='{"format":"wm-sanitized-registry","version":1,"groups":[1]}','safe export');
+ const imported=await b.importSanitized(s);check(imported.length===1&&imported[0].chatUrl===null&&imported[0].binding===null,'safe import');
+ await reject(a.importSanitized('{"format":"wm-sanitized-registry","version":1,"groups":[200]}'),'RegistryConflict');check((await a.list()).length===2,'overflow rollback');
+ await a.remove(r.id,2);check(await a.get(r.id)===null,'remove');await a.clear();check((await b.list()).length===0,'clear');
+ const duplicate='11111111-2222-4333-8444-555555555555';const dup=await openRegistry({dbName,newId:()=>duplicate});
+ try{await reject(dup.importSanitized('{"format":"wm-sanitized-registry","version":1,"groups":[2]}'),'ConstraintError');check((await a.list()).length===0,'atomic duplicate rollback');}finally{dup.close();}
+ result.textContent='PASS';
+}catch(e){result.textContent='FAIL: '+e.message;}finally{a?.close();b?.close();indexedDB.deleteDatabase(dbName);}
+</script>
