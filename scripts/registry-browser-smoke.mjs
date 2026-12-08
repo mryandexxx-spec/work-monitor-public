@@ -6,8 +6,8 @@ import {readFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
-const paths={'/scripts/registry-smoke.html':['text/html','./registry-smoke.html'],'/src/session-registry.mjs':['text/javascript','../src/session-registry.mjs']};
-const server=createServer(async(req,res)=>{const entry=paths[req.url];if(!Array.isArray(entry)){res.writeHead(404).end();return;}try{res.writeHead(200,{'Content-Type':entry[0],'Cache-Control':'no-store'});res.end(await readFile(new URL(entry[1],import.meta.url)));}catch{res.end();}});
+const paths={'/scripts/registry-smoke.html':['text/html','./registry-smoke.html'],'/src/session-registry.mjs':['text/javascript','../src/session-registry.mjs'],'/src/watchdog.mjs':['text/javascript','../src/watchdog.mjs']};
+const server=createServer(async(req,res)=>{const entry=paths[new URL(req.url,'http://localhost').pathname];if(!Array.isArray(entry)){res.writeHead(404).end();return;}try{res.writeHead(200,{'Content-Type':entry[0],'Cache-Control':'no-store'});res.end(await readFile(new URL(entry[1],import.meta.url)));}catch{res.end();}});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,ms=15000){const end=Date.now()+ms;while(Date.now()<end){try{const v=await fn();if(v)return v;}catch{}await sleep(100);}throw new Error('browser smoke timed out');}
 const chrome=process.env.CHROME_BIN??['google-chrome','chromium','chromium-browser'].find(x=>spawnSync('which',[x]).status===0);
