@@ -23,12 +23,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,description,ms=20000){const end=Date.now()+ms;while(Date.now()<end){try{const v=await fn();if(v)return v;}catch{}await sleep(100);}throw new Error('timeout: '+description);}
 const chrome=process.env.CHROME_BIN??['google-chrome','chromium','chromium-browser'].find(x=>spawnSync('which',[x]).status===0);
 assert.ok(chrome,'installed Chrome required');
-const dir=await mkdtemp(join(tmpdir(),'wm-pwa-'));let child,ws;
+const dir=await mkdtemp(join(tmpdir(),'wm-pwa-'));let child,ws,browserStderr='';
 try{
  server.listen(0,'127.0.0.1');await once(server,'listening');
  const url='http://127.0.0.1:'+server.address().port+'/work-monitor/';
- child=spawn(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:'ignore'});child.on('error',()=>{});
- const port=await until(async()=>Number((await readFile(join(dir,'DevToolsActivePort'),'utf8')).split('\n')[0]),'CDP port',5000);
+ child=spawn(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-background-networking','--no-first-run','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:['ignore','ignore','pipe']});child.on('error',e=>{browserStderr+=String(e);});child.stderr?.on('data',d=>{browserStderr=(browserStderr+String(d)).slice(-6000);});
+ const port=await until(async()=>Number((await readFile(join(dir,'DevToolsActivePort'),'utf8')).split('\n')[0]),'CDP port',20000);
  const page=await until(async()=>(await(await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(1000)})).json()).find(x=>x.type==='page'),'CDP page');
  ws=new WebSocket(page.webSocketDebuggerUrl);await Promise.race([once(ws,'open'),sleep(3000).then(()=>{throw new Error('CDP connection timeout');})]);
  let seq=0;const pending=new Map(),errors=[];
@@ -74,4 +74,4 @@ try{
  await wait("document.querySelector('#registry-count')?.textContent==='0'&&!document.querySelector('#editor').open",'delete local record');
  assert.deepEqual(errors,[],'no unhandled browser exceptions');
  console.log('PWA browser smoke PASS: mobile/landscape, separate demo, exact CI, CRUD, persistence, offline, update and cache isolation');
-}finally{ws?.close();if(child&&child.exitCode===null){child.kill('SIGTERM');await Promise.race([once(child,'exit'),sleep(2000)]);if(child.exitCode===null)child.kill('SIGKILL');}server.close();await rm(dir,{recursive:true,force:true,maxRetries:3}).catch(()=>{});}
+}catch(error){console.error('Chrome startup/diagnostic:',browserStderr||'(no stderr)');throw error;}finally{ws?.close();if(child&&child.exitCode===null){child.kill('SIGTERM');await Promise.race([once(child,'exit'),sleep(2000)]);if(child.exitCode===null)child.kill('SIGKILL');}server.close();await rm(dir,{recursive:true,force:true,maxRetries:3}).catch(()=>{});}
