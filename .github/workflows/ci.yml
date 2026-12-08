@@ -5,6 +5,8 @@ on:
       - 'src/**'
       - 'tests/**'
       - 'scripts/live-smoke.mjs'
+      - 'scripts/registry-browser-smoke.mjs'
+      - 'scripts/registry-smoke.html'
       - '.github/workflows/ci.yml'
 permissions:
   contents: read
@@ -22,3 +24,4 @@ jobs:
           node-version: '22'
       - run: node --test tests/*.test.mjs
       - run: node scripts/live-smoke.mjs
+      - run: node scripts/registry-browser-smoke.mjs
