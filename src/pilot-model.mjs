@@ -1,4 +1,4 @@
-import {normalizeSession,sessionLinks} from './session-registry.mjs?v=0.4.0';
+import {normalizeSession,observationTarget} from './session-registry.mjs?v=0.4.0';
 const runPattern=/^https:\/\/github\.com\/([A-Za-z0-9_.-]{1,100})\/([A-Za-z0-9_.-]{1,100})\/actions\/runs\/([1-9]\d*)$/;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const validDate=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
@@ -18,7 +18,7 @@ export function publicInput({url,expectedHead,prNumber,expectation,confirmed},st
 }
 export function readPublicRecord(record){
  try{
- if(!record||typeof record!=='object'||!uuid.test(record.id??'')||!Number.isSafeInteger(record.revision)||record.revision<1||!validDate(record.createdAt)||!validDate(record.updatedAt))return null;
+ if(!record||typeof record!=='object'||typeof record.id!=='string'||!uuid.test(record.id)||!Number.isSafeInteger(record.revision)||record.revision<1||!validDate(record.createdAt)||!validDate(record.updatedAt))return null;
  const n=normalizeSession({project:record.project,task:record.task,chatUrl:record.chatUrl,binding:record.binding,checkpoint:record.checkpoint});
  if(n.chatUrl||n.checkpoint.nextAction)return null;
  if(n.binding){
@@ -30,3 +30,9 @@ export function readPublicRecord(record){
 const checkpoints={unknown:'Не указана',working:'Работа отмечена',waiting_ci:'Ожидался CI',waiting_user:'Ожидалось согласование',completed:'Завершение отмечено'};
 export const checkpointLabel=v=>Object.hasOwn(checkpoints,v)?checkpoints[v]:checkpoints.unknown;
 export const attention=v=>!['PASS','RUNNING','QUEUED'].includes(v);
+
+// In-memory evidence must never survive a changed binding, including another tab's edit.
+export function observationMatches(record,ci){
+ if(!record||!ci)return false;
+ try{const t=observationTarget(record);return !!t&&t.repository===ci.repository&&t.runId===ci.runId&&t.expectedHead===ci.expectedHead;}catch{return false;}
+}
