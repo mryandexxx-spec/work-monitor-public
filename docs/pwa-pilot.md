@@ -1,0 +1,11 @@
+# WM-04 public PWA pilot (0.4.0)
+
+Static, no dependencies. Deploy from main /(root) in GitHub Pages settings; .nojekyll present. Relative URLs and service worker scoped to the site path. Add to Home Screen in Safari. Native icon PNGs and manifest included. The body is fixed; main content and dialogs scroll internally.
+
+Two separate views: fictional demo examples (clearly labelled), and local registry of public CI runs. Add a canonical HTTPS GitHub Actions run URL, full SHA and optional PR, explicitly confirm public/nonconfidential data. A new binding is saved only after the unauthenticated API confirms exact repo/run/SHA. Work state remains unknown; manual checkpoint is not live telemetry. Registry is IndexedDB, no server or private sync; updates on launch and manual refresh, only while open. Failed, stale or mismatched evidence cannot appear as PASS. Offline shell retains local registry, but a reload offline shows UNKNOWN for CI. No background monitoring, push or inference of frozen chats yet.
+
+Security boundary: this build is deliberately public-pilot only. No chat URL or arbitrary private project/task labels, tokens or history accepted. Do not enter private data. GitHub Pages path namespaces share browser origin; a separate trusted origin must be qualified before allowing actual private chat links or labels. Only generic demo and synthetic CI fixtures in the repo. Public run identifiers and manual checkpoints in local storage are not a secure vault. Sanitized export/import retains only group counts and is not a full backup.
+
+Service worker caches only a versioned allowlist of static shell assets; it never handles GitHub requests or registry contents. Check for update on launch/visibility. Apply new worker explicitly when no editor is open; reload and preserve registry; remove only prior Work Monitor shell caches. No forced reinstall. For every release bump HTML/module query versions and SW cache name together. Current version 0.4.0.
+
+Qualification: Node model tests, real Chromium PWA smoke under subpath with synthetic HTTP, previous public REST smoke; real iPhone installation, Safari and update acceptance require owner testing. Do not claim deployed until Pages URL is verified.
