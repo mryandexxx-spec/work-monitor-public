@@ -1,0 +1,52 @@
+name: WM-06 bounded cloud qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/wm06-cloud-pilot.yml'
+  schedule:
+    - cron: '35,45 7 8 12 *'
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: wm06-bounded-qualification
+  cancel-in-progress: false
+jobs:
+  public-ci-read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET_RUN: '48008536998'
+      TARGET_HEAD: 'c8f6a6e226725e0ed594f25c7dc9a6b5d8bf8124'
+    steps:
+      - name: Read exact public run using the ephemeral repository token
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(date -u +%F)" != 2026-12-08 ]; then
+            echo "Pilot window closed; no API request."
+            exit 0
+          fi
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {appendFileSync} from 'node:fs';
+          const repo=process.env.GITHUB_REPOSITORY;
+          const id=Number(process.env.TARGET_RUN);
+          const expected=process.env.TARGET_HEAD;
+          const beganAt=new Date().toISOString();
+          assert.equal(repo,'mryandexxx-spec/work-monitor-public','pilot restricted to this public repository');
+          assert.ok(process.env.GH_TOKEN,'ephemeral repository token unavailable');
+          const response=await fetch('https://api.github.com/repos/'+repo+'/actions/runs/'+id,{
+            headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+process.env.GH_TOKEN},
+            redirect:'error',signal:AbortSignal.timeout(15000)
+          });
+          assert.equal(response.status,200,'GitHub API unavailable');
+          const run=await response.json();
+          assert.equal(run.id,id);
+          assert.equal(run.repository?.full_name?.toLowerCase(),repo);
+          assert.equal(run.head_sha,expected);
+          assert.equal(run.status,'completed');
+          assert.equal(run.conclusion,'success');
+          const receipt={schemaVersion:1,source:'github-actions-public-pilot',event:process.env.GITHUB_EVENT_NAME,observerRunId:process.env.GITHUB_RUN_ID,beganAt,checkedAt:new Date().toISOString(),repository:repo,runId:id,head:expected,status:run.status,conclusion:run.conclusion,runAttempt:run.run_attempt,work:'UNKNOWN'};
+          console.log(JSON.stringify(receipt));
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## WM-06 public qualification\n\n'+Object.entries(receipt).map(([k,v])=>'- '+k+': '+String(v)).join('\n')+'\n');
+          JS
