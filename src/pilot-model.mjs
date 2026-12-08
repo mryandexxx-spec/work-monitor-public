@@ -1,4 +1,4 @@
-import {normalizeSession,observationTarget} from './session-registry.mjs?v=0.4.0';
+import {normalizeSession,observationTarget} from './session-registry.mjs?v=0.5.0';
 const runPattern=/^https:\/\/github\.com\/([A-Za-z0-9_.-]{1,100})\/([A-Za-z0-9_.-]{1,100})\/actions\/runs\/([1-9]\d*)$/;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const validDate=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;

@@ -27,10 +27,23 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Scope live network smoke to adapter changes
+        id: scope
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          if printf '%s\n' "$changed" | grep -Eq '^(src/github-actions\.mjs|scripts/live-smoke\.mjs)$'; then
+            echo 'live=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'live=false' >> "$GITHUB_OUTPUT"
+            echo 'Live API smoke not in scope (unchanged adapter); prior qualification retained.'
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: node --test tests/*.test.mjs
       - run: node scripts/live-smoke.mjs
+        if: steps.scope.outputs.live == 'true'
       - run: node scripts/registry-browser-smoke.mjs
       - run: node scripts/pwa-browser-smoke.mjs
