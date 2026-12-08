@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Work Monitor evidence snapshot v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "sessionId",
+    "checkedAt",
+    "work",
+    "ci",
+    "checkpoint"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "checkedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "work": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "source"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "unknown",
+            "working",
+            "waiting_user",
+            "completed",
+            "error"
+          ]
+        },
+        "source": {
+          "enum": [
+            "unavailable",
+            "official_live"
+          ]
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "unavailable"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "state": {
+                "const": "unknown"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "official_live"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "observedAt"
+            ]
+          }
+        }
+      ]
+    },
+    "ci": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "availability"
+      ],
+      "properties": {
+        "availability": {
+          "enum": [
+            "unknown",
+            "no_run",
+            "unavailable",
+            "stale",
+            "mismatch",
+            "verified"
+          ]
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        },
+        "runId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expectedHead": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "actualHead": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "in_progress",
+            "completed",
+            "waiting",
+            "requested",
+            "pending",
+            "unknown"
+          ]
+        },
+        "conclusion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checkedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "evidenceUrl": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "availability": {
+                "const": "verified"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "repository",
+              "runId",
+              "expectedHead",
+              "actualHead",
+              "status",
+              "conclusion",
+              "checkedAt",
+              "evidenceUrl"
+            ]
+          }
+        }
+      ]
+    },
+    "checkpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expectation"
+      ],
+      "properties": {
+        "expectation": {
+          "enum": [
+            "unknown",
+            "working",
+            "waiting_ci",
+            "waiting_user",
+            "completed"
+          ]
+        },
+        "recordedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source": {
+          "enum": [
+            "manual",
+            "authorized_heartbeat"
+          ]
+        },
+        "nextAction": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    }
+  }
+}
