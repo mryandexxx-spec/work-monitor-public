@@ -1,0 +1,9 @@
+# GitHub Actions adapter — WM-02
+
+Use `createGitHubActionsSource()` once per application and call `observe({repository, runId, expectedHead})`. The exact full SHA and run ID are required. The result is `{ci, reason, runAttempt?, eventUpdatedAt?, retryAt?}`; only `ci` belongs to the v1 snapshot. Call `source.classify(ci)` before rendering. Do not equate any result to live Work status. Run update time is not a guaranteed completion timestamp and is not mapped to `completedAt`.
+
+Read-only public GET, no tokens or cookies, canonical evidence links, exact run/repo/head match, fail-closed errors. A simple Accept header avoids custom-header preflight; GitHub's default API version is used and the adapter must be requalified on API changes. Cached observations are rechecked every two minutes at most, classified stale after five minutes, and immediately stale on a failed refresh. Calls are deduplicated and serialized; a rolling per-instance 48/hour budget and 403/429 backoff respect visible rate headers. These defaults are provisional; shared IP limits and browser header exposure can be stricter. No automatic polling loop, no private access, and no background worker yet.
+
+Local: `node --test tests/*.test.mjs` (Node 22, no dependencies). Optional live smoke: `node scripts/live-smoke.mjs` requires public GitHub access. It checks an unrelated public run and CORS response headers, not actual iPhone Safari execution. CI only on relevant PUBLIC PR changes. No private registry or real monitored session information in fixtures, source or CI logs.
+
+References: https://docs.github.com/en/rest/actions/workflow-runs ; https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api ; https://docs.github.com/en/rest/using-the-rest-api/using-cors-and-jsonp-to-make-cross-origin-requests .
