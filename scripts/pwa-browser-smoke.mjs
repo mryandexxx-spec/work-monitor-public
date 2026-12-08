@@ -6,7 +6,7 @@ import {readFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
-const files={'index.html':'text/html','style.css':'text/css','src/app.mjs':'text/javascript','src/pilot-model.mjs':'text/javascript','src/session-registry.mjs':'text/javascript','src/github-actions.mjs':'text/javascript','sw.js':'text/javascript','manifest.webmanifest':'application/manifest+json','icon.svg':'image/svg+xml','icon-192.png':'image/png','icon-512.png':'image/png','apple-touch-icon.png':'image/png'};
+const files={'index.html':'text/html','style.css':'text/css','src/app.mjs':'text/javascript','src/pilot-model.mjs':'text/javascript','src/session-registry.mjs':'text/javascript','src/github-actions.mjs':'text/javascript','src/watchdog.mjs':'text/javascript','sw.js':'text/javascript','manifest.webmanifest':'application/manifest+json','icon.svg':'image/svg+xml','icon-192.png':'image/png','icon-512.png':'image/png','apple-touch-icon.png':'image/png'};
 let update=false;
 const server=createServer(async(req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname, prefix='/work-monitor/';
@@ -15,7 +15,7 @@ const server=createServer(async(req,res)=>{
  if(!Object.hasOwn(files,file)){res.writeHead(404).end();return;}
  try{
  let body=await readFile(new URL('../'+file,import.meta.url));
- if(file==='sw.js'&&update)body=body.toString().replace('work-monitor-shell-0.4.0','work-monitor-shell-smoke-update');
+ if(file==='sw.js'&&update)body=body.toString().replace('work-monitor-shell-0.5.0','work-monitor-shell-smoke-update');
  res.writeHead(200,{'Content-Type':files[file],'Cache-Control':'no-store'});res.end(body);
  }catch{res.writeHead(404).end();}
 });
@@ -41,7 +41,7 @@ try{
  const wait=(expression,msg)=>until(()=>evaluate(expression),msg);
  await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
  await send('Emulation.setDeviceMetricsOverride',{width:393,height:852,deviceScaleFactor:2,mobile:true});
- await send('Page.addScriptToEvaluateOnNewDocument',{source:"const nativeFetch=window.fetch.bind(window);window.fetch=(url,init)=>{if(String(url).startsWith('https://api.github.com/')){if(!navigator.onLine)return Promise.reject(new Error('offline'));if(String(url)!=='https://api.github.com/repos/example-owner/example-repository/actions/runs/123456'||init.method!=='GET'||init.credentials!=='omit'||init.headers.Authorization)throw new Error('unexpected API request');return Promise.resolve(new Response(JSON.stringify({id:123456,repository:{full_name:'example-owner/example-repository'},head_sha:'a'.repeat(40),status:'completed',conclusion:'success',updated_at:'2026-01-01T10:00:00Z'})));}return nativeFetch(url,init);};window.confirm=()=>true;"});
+ await send('Page.addScriptToEvaluateOnNewDocument',{source:"window.__wmClockOffset=0;const actualNow=Date.now.bind(Date);Date.now=()=>actualNow()+window.__wmClockOffset;const nativeFetch=window.fetch.bind(window);window.fetch=(url,init)=>{if(String(url).startsWith('https://api.github.com/')){if(!navigator.onLine)return Promise.reject(new Error('offline'));if(String(url)!=='https://api.github.com/repos/example-owner/example-repository/actions/runs/123456'||init.method!=='GET'||init.credentials!=='omit'||init.headers.Authorization)throw new Error('unexpected API request');return Promise.resolve(new Response(JSON.stringify({id:123456,repository:{full_name:'example-owner/example-repository'},head_sha:'a'.repeat(40),status:'completed',conclusion:'success',run_attempt:1,updated_at:'2026-01-01T10:00:00Z'})));}return nativeFetch(url,init);};window.confirm=()=>true;"});
  await send('Page.navigate',{url});await ready();
  await check("document.querySelectorAll('.card').length===3&&document.querySelector('#data-label').textContent.includes('Демо')&&[...document.querySelectorAll('.status')].every(x=>x.textContent.startsWith('ДЕМО'))",'demo is distinctly labelled');
  await check("document.documentElement.scrollWidth<=document.documentElement.clientWidth&&document.body.scrollHeight<=window.innerHeight+2&&document.querySelector('main').scrollHeight>document.querySelector('main').clientHeight",'mobile internal scroll only');
@@ -52,6 +52,11 @@ try{
  await check("document.querySelector('#registry-count').textContent==='0'&&document.querySelector('#editor').open",'wrong SHA not stored');
  await fill('a'.repeat(40));await wait("document.querySelector('#registry-count').textContent==='1'&&!document.querySelector('#editor').open&&document.querySelector('.status').textContent==='CI · PASS'&&!document.querySelector('#add').disabled",'exact CI saved');
  await check("document.querySelector('.card').textContent.includes('Неизвестно · нет телеметрии')&&document.querySelector('.card a[href$=\"/pull/17\"]')!==null",'Work unknown, exact links');
+ await check("!document.querySelector('.followup')",'no instant overdue warning');
+ await evaluate('window.__wmClockOffset=11*60000');await click('refresh');
+ await wait("!!document.querySelector('.followup')&&document.querySelector('#metric-attention').textContent==='1'&&!document.querySelector('#refresh').disabled",'verified terminal CI follow-up overdue');
+ await check("document.querySelector('.status').textContent==='CI · PASS'&&document.querySelector('.card').textContent.includes('Неизвестно · нет телеметрии')",'green CI and unknown Work remain separate');
+ await evaluate("document.querySelector('.mark-progress').click()");await wait("!document.querySelector('.followup')&&document.querySelector('.card').textContent.includes('Работа отмечена')&&!document.querySelector('#refresh').disabled",'manual checkpoint clears warning');
  await evaluate("document.querySelector('.card-foot button').click();document.querySelector('#expectation').value='waiting_user';document.querySelector('#session-form').requestSubmit()");
  await wait("!document.querySelector('#editor').open&&document.querySelector('.card').textContent.includes('Ожидалось согласование')&&!document.querySelector('#add').disabled",'edit manual checkpoint');
  await wait("!!navigator.serviceWorker.controller",'service worker controls app');
@@ -69,7 +74,7 @@ try{
  await evaluate("navigator.serviceWorker.getRegistration().then(r=>r.update()).then(()=>true)");
  await wait("!document.querySelector('#update-bar')?.hidden",'new worker offered');
  await click('apply-update');await wait("document.querySelector('#registry-count')?.textContent==='1'&&!document.querySelector('#add')?.disabled&&document.querySelector('.status')?.textContent==='CI · PASS'&&document.querySelector('#update-bar')?.hidden",'update reload preserves registry');
- await check("caches.keys().then(keys=>keys.includes('unrelated-project-smoke')&&keys.includes('work-monitor-shell-smoke-update')&&!keys.includes('work-monitor-shell-0.4.0'))",'only own old cache deleted');
+ await check("caches.keys().then(keys=>keys.includes('unrelated-project-smoke')&&keys.includes('work-monitor-shell-smoke-update')&&!keys.includes('work-monitor-shell-0.5.0'))",'only own old cache deleted');
  await evaluate("document.querySelector('.card-foot button').click();document.querySelector('#delete-session').click()");
  await wait("document.querySelector('#registry-count')?.textContent==='0'&&!document.querySelector('#editor').open",'delete local record');
  assert.deepEqual(errors,[],'no unhandled browser exceptions');
