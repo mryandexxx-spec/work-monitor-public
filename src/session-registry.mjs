@@ -1,4 +1,5 @@
 // Local registry only; no network, credentials or inferred Work telemetry.
+import {advanceWatch} from './watchdog.mjs?v=0.5.0';
 export const MAX_SESSIONS = 200;
 const MAX_EXPORT = 16384;
 const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
@@ -70,15 +71,15 @@ function req(r) { return new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(
 function conflict(message) { const e=new Error(message);e.name='RegistryConflict';return e; }
 export async function openRegistry({indexedDB=globalThis.indexedDB,dbName='work-monitor-registry-v1',now=()=>new Date().toISOString(),newId=()=>globalThis.crypto.randomUUID()}={}) {
   if(!indexedDB||typeof indexedDB.open!=='function') throw new Error('IndexedDB unavailable');
-  const opening=indexedDB.open(dbName,1);
-  opening.onupgradeneeded=()=>{opening.result.createObjectStore('sessions',{keyPath:'id'});};
+  const opening=indexedDB.open(dbName,2);
+  opening.onupgradeneeded=()=>{const d=opening.result;if(!d.objectStoreNames.contains('sessions'))d.createObjectStore('sessions',{keyPath:'id'});if(!d.objectStoreNames.contains('watch'))d.createObjectStore('watch',{keyPath:'id'});};
   const db=await new Promise((resolve,reject)=>{opening.onsuccess=()=>resolve(opening.result);opening.onerror=()=>reject(opening.error);opening.onblocked=()=>{reject(new Error('registry upgrade blocked'));opening.onsuccess=()=>opening.result.close();};});
   db.onversionchange=()=>db.close();
-  async function transaction(mode,action) {
-    const tx=db.transaction('sessions',mode),store=tx.objectStore('sessions');
+  async function transaction(mode,action,withWatch=false) {
+    const tx=db.transaction(withWatch?['sessions','watch']:['sessions'],mode),store=tx.objectStore('sessions'),watch=withWatch?tx.objectStore('watch'):null;
     const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error??new Error('registry transaction aborted'));});
     done.catch(()=>{});
-    try{const value=await action(store);await done;return value;}catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
+    try{const value=await action(store,watch);await done;return value;}catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
   }
   function fresh(input) { const data=normalizeSession(input),stamp=date(now());return {...data,id:id(newId()),revision:1,createdAt:stamp,updatedAt:stamp}; }
   async function addMany(records) {
@@ -94,9 +95,10 @@ export async function openRegistry({indexedDB=globalThis.indexedDB,dbName='work-
     list,
     get:key=>transaction('readonly',async store=>(await req(store.get(id(key))))??null),
     create:async input=>(await addMany([fresh(input)]))[0],
-    update:async(key,revision,input)=>{const data=normalizeSession(input);return transaction('readwrite',async store=>{const old=await current(store,key,revision);const next={...data,id:old.id,revision:positive(old.revision+1),createdAt:old.createdAt,updatedAt:date(now())};await req(store.put(next));return next;});},
-    remove:(key,revision)=>transaction('readwrite',async store=>{const old=await current(store,key,revision);await req(store.delete(old.id));}),
-    clear:()=>transaction('readwrite',store=>req(store.clear())),
+    update:async(key,revision,input)=>{const data=normalizeSession(input);return transaction('readwrite',async(store,watch)=>{const old=await current(store,key,revision);const next={...data,id:old.id,revision:positive(old.revision+1),createdAt:old.createdAt,updatedAt:date(now())};await req(store.put(next));const before=observationTarget(old),after=observationTarget(next);if(JSON.stringify(before)!==JSON.stringify(after))await req(watch.delete(old.id));return next;},true);},
+    remove:(key,revision)=>transaction('readwrite',async(store,watch)=>{const old=await current(store,key,revision);await req(store.delete(old.id));await req(watch.delete(old.id));},true),
+    clear:()=>transaction('readwrite',async(store,watch)=>{await req(store.clear());await req(watch.clear());},true),
+    recordWatch:(key,revision,observation,clock=Date.now())=>transaction('readwrite',async(store,watch)=>{const row=await current(store,key,revision);const existing=await req(watch.get(row.id)),prior=existing?.value??null;const next=advanceWatch(row,observation,prior,clock);if(next&&next!==prior)await req(watch.put({id:row.id,value:next}));return next;},true),
     exportSanitized:async()=>sanitizedExport(await list()),
     importSanitized:async text=>addMany(parseSanitizedImport(text).map(fresh)),
     close:()=>db.close()
