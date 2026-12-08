@@ -1,0 +1,19 @@
+{
+  "name": "Work Monitor",
+  "short_name": "Work Monitor",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111a24",
+  "theme_color": "#111a24",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
