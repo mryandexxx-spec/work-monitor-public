@@ -1,0 +1,24 @@
+name: WM targeted checks
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/live-smoke.mjs'
+      - '.github/workflows/ci.yml'
+permissions:
+  contents: read
+concurrency:
+  group: wm-targeted-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  adapter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/*.test.mjs
+      - run: node scripts/live-smoke.mjs
