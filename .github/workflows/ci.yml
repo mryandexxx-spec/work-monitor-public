@@ -33,15 +33,7 @@ jobs:
         id: scope
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD)
-          if printf '%s\n' "$changed" | grep -Eq '^(src/github-actions\.mjs|scripts/live-smoke\.mjs)      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: node --test tests/*.test.mjs
-      - run: node scripts/live-smoke.mjs
-        if: steps.scope.outputs.live == 'true'
-      - run: node scripts/registry-browser-smoke.mjs
-      - run: node scripts/pwa-browser-smoke.mjs
-; then
+          if printf '%s\n' "$changed" | grep -Eq '^(src/github-actions\.mjs|scripts/live-smoke\.mjs)$'; then
             echo 'live=true' >> "$GITHUB_OUTPUT"
           else
             echo 'live=false' >> "$GITHUB_OUTPUT"
@@ -52,5 +44,6 @@ jobs:
           node-version: '22'
       - run: node --test tests/*.test.mjs
       - run: node scripts/live-smoke.mjs
+        if: steps.scope.outputs.live == 'true'
       - run: node scripts/registry-browser-smoke.mjs
       - run: node scripts/pwa-browser-smoke.mjs
