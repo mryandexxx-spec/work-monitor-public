@@ -1,6 +1,6 @@
-import {normalizeSession,openRegistry,observationTarget,sessionLinks} from './session-registry.mjs?v=0.4.0';
+import {openRegistry,observationTarget,sessionLinks} from './session-registry.mjs?v=0.4.0';
 import {createGitHubActionsSource} from './github-actions.mjs?v=0.4.0';
-import {publicInput,parseRunUrl,readPublicRecord,checkpointLabel,attention} from './pilot-model.mjs?v=0.4.0';
+import {publicInput,readPublicRecord,checkpointLabel,attention,observationMatches} from './pilot-model.mjs?v=0.4.0';
 const $=id=>document.getElementById(id);
 const source=createGitHubActionsSource();
 let registry, records=[], observations=new Map(), mode='demo', view='overview', editing=null, busy=false, toastTimer, waitingWorker, updateRequested=false;
@@ -16,7 +16,7 @@ function link(label,url){const a=make('a','',label);a.href=url;a.target='_blank'
 function setBusy(value){busy=value;for(const id of ['refresh','add','empty-add','save-session','delete-session','close-editor','clear','import','export','apply-update'])$(id).disabled=value||(!registry&&['add','empty-add','save-session','delete-session','clear','import','export'].includes(id));document.querySelectorAll('.card-foot button').forEach(b=>b.disabled=value);}
 function selectMode(next){mode=next;render();}
 function nav(next){view=next;$('dashboard').hidden=next!=='overview';$('settings').hidden=next!=='settings';for(const [id,v] of [['nav-overview','overview'],['nav-settings','settings']]){if(next===v)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current');}$('main').scrollTop=0;}
-function statusFor(r){const o=observations.get(r.id);return o?source.classify(o.ci):'UNKNOWN';}
+function statusFor(r){const o=observations.get(r.id);return o&&observationMatches(r,o.ci)?source.classify(o.ci):'UNKNOWN';}
 function row(dl,k,v){dl.append(make('dt','',k),make('dd','',v));}
 function cardFor(r,simulated=false){
  const label=simulated?r.status:statusFor(r),c=make('article','card'),head=make('div','card-head'),text=make('div');
@@ -24,7 +24,7 @@ function cardFor(r,simulated=false){
  const dl=make('dl','evidence');row(dl,'Work','Неизвестно · нет телеметрии');row(dl,'Отметка',simulated?r.checkpoint:checkpointLabel(r.checkpoint.expectation)+(r.checkpoint.recordedAt?' · '+fmt(r.checkpoint.recordedAt):''));
  if(simulated)row(dl,'Источник',r.detail);
  else{
- const o=observations.get(r.id);row(dl,'Проверено',o?.ci.checkedAt?fmt(o.ci.checkedAt):'Нет свежих данных');
+ const candidate=observations.get(r.id),o=observationMatches(r,candidate?.ci)?candidate:null;row(dl,'Проверено',o?.ci.checkedAt?fmt(o.ci.checkedAt):'Нет свежих данных');
  if(r.binding?.expectedHead)row(dl,'Коммит',r.binding.expectedHead.slice(0,12));
  if(o?.reason)row(dl,'Сигнал',reasonLabel(o.reason));
  }
@@ -42,9 +42,9 @@ function render(){
  $('empty').hidden=isDemo||items.length>0;
  $('mode-note').textContent=isDemo?'Демонстрационные статусы не получены из GitHub и не отражают реальные чаты.':'Статусы Work неизвестны. Обновляй данные CI кнопкой ↻. Старая проверка не доказывает текущую активность агента.';
 }
-async function load(){const raw=await registry.list();records=raw.map(readPublicRecord).filter(Boolean).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));if(raw.length!==records.length)toast('Некорректные записи скрыты. Очисти реестр в настройках.');const ids=new Set(records.map(r=>r.id));for(const id of observations.keys())if(!ids.has(id))observations.delete(id);render();}
+async function load(){const raw=await registry.list();records=raw.map(readPublicRecord).filter(Boolean).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));if(raw.length!==records.length)toast('Некорректные записи скрыты. Очисти реестр в настройках.');const byId=new Map(records.map(r=>[r.id,r]));for(const [id,o] of observations)if(!observationMatches(byId.get(id),o.ci))observations.delete(id);render();}
 async function refresh(){if(busy)return;if(mode==='demo'||view==='settings'){toast('Обновление CI доступно в разделе «Мои CI».');return;}setBusy(true);try{
- if(!registry)return;await load();
+ if(!registry)return;await load();if(navigator.onLine===false){toast('Нет сети. Новая проверка CI недоступна.');return;}
  for(const r of records){const target=observationTarget(r);if(!target){observations.delete(r.id);continue;}try{observations.set(r.id,await source.observe(target));}catch{observations.delete(r.id);}render();}
  toast(records.length?'Проверка CI завершена':'Сначала добавь CI');
  }catch{toast('Не удалось прочитать реестр');}finally{setBusy(false);}}
@@ -83,5 +83,5 @@ async function setupSW(){if(!('serviceWorker'in navigator)){$('sw-status').textC
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){r.update().catch(()=>{});if(mode==='registry'&&!busy&&!$('editor').open)load().catch(()=>{});}});
  }catch{$('sw-status').textContent='Офлайн-режим не подтверждён';}}
 render();setBusy(true);
-try{registry=await openRegistry({dbName:'work-monitor-public-pilot-v1'});await load();}catch{toast('Локальное хранилище недоступно. Демо доступно без сохранения.');}finally{setBusy(false);}
-setupSW();setInterval(()=>{if(view==='overview'&&mode==='registry'&&!$('editor').open&&!document.hidden)render();},30000);
+try{registry=await openRegistry({dbName:'work-monitor-public-pilot-v1'});await load();if(records.length)selectMode('registry');}catch{toast('Локальное хранилище недоступно. Демо доступно без сохранения.');}finally{setBusy(false);}
+setupSW();if(registry&&records.length&&navigator.onLine!==false)refresh();setInterval(()=>{if(view==='overview'&&mode==='registry'&&!$('editor').open&&!document.hidden)render();},30000);
